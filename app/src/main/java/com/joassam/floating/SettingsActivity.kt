@@ -20,6 +20,11 @@ import android.widget.Toast
 /** v3.0: 예전 첫 화면 → 이제 주문관리 화면 메뉴의 '앱 설정'에서 열림 (권한·플로팅·배송 알림·업데이트) */
 class SettingsActivity : Activity() {
 
+    companion object {
+        /** v3.3: 설정 화면을 보고 있는지 (업데이트 확인 창을 바로 띄워도 되는지) */
+        @Volatile var visible = false
+    }
+
     private lateinit var status: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,7 +40,13 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        visible = true
         if (::status.isInitialized) refreshStatus()
+    }
+
+    override fun onPause() {
+        visible = false
+        super.onPause()
     }
 
     private fun startBubble() {

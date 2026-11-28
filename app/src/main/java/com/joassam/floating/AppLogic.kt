@@ -157,4 +157,15 @@ object AppLogic {
         if (long < 1000) return 1000f / long
         return 1f
     }
+
+    /** v3.3: 자동 업데이트를 지금 시작해도 되는지.
+     *  - 사용자가 설치 확인 창을 닫은(취소한) 같은 버전은: 화면 밖(백그라운드)에서는 다시 시도하지 않고, 앱을 연 상태에서도 12시간이 지나야 다시 물어봄
+     *  - 확인이 필요해서 알림을 이미 띄운 버전은 백그라운드에서 새로 시도하지 않음 (알림을 눌러 설치)
+     */
+    fun updateAllowed(now: Long, readyCode: Long, abortedCode: Long, abortedAt: Long, notifiedCode: Long, foreground: Boolean): Boolean {
+        if (readyCode <= 0L) return false
+        if (abortedCode == readyCode) return foreground && now - abortedAt >= 12L * 60 * 60 * 1000
+        if (!foreground && notifiedCode == readyCode) return false
+        return true
+    }
 }

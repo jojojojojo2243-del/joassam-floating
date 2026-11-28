@@ -96,7 +96,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         try { DeliveryCheck.schedule(this) } catch (e: Exception) {}
         try { Updater.scheduleAuto(this) } catch (e: Exception) {}
-        if (!Updater.triedRecently(this) && Updater.installIfReady(this)) {
+        if (!Updater.triedRecently(this) && Updater.allowedNow(this, true) && Updater.installIfReady(this)) {
             Toast.makeText(this, "새 버전으로 업데이트 중이에요", Toast.LENGTH_LONG).show()
         } else {
             Updater.checkAndDownload(this, false)
@@ -531,7 +531,7 @@ class MainActivity : Activity() {
 
     private inner class Bridge {
         @JavascriptInterface fun isApp(): Boolean = true
-        @JavascriptInterface fun appVersion(): String = "3.2 (" + Updater.currentCode(this@MainActivity) + ")"
+        @JavascriptInterface fun appVersion(): String = "3.3 (" + Updater.currentCode(this@MainActivity) + ")"
         /** v3.2: 사진·명함·손글씨 글자 읽기 — 구글 한글 인식(폰 안에서, 무료, 인터넷 필요 없음). 결과는 window.__joassamOcrDone(id, 글자, 오류)로 */
         @JavascriptInterface fun hasOcr(): Boolean = true
         @JavascriptInterface fun ocrImage(id: Int, base64: String?) { runOcr(id, base64 ?: "") }

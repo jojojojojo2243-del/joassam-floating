@@ -116,7 +116,48 @@ object Updater {
         val app = ctx.applicationContext
         try { checkSync(app) } catch (e: Exception) {}
         val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        if (readyCode(app) > 0L && quietNow(h, MainActivity.visible, BubbleService.instance != null)) installIfReady(app)
+        if (readyCode(app) > 0L && quietNow(h, MainActivity.visible, BubbleService.instance != null) && allowedNow(app, false)) installIfReady(app)
+    }
+
+    // ---------- v3.3: 설치 확인 창 처리 (취소했는데 계속 '업데이트를 못 했어요'가 뜨던 문제) ----------
+    /** 지금 이 버전을 설치하러 가도 되는지 (화면을 보고 있는지 여부 포함) */
+    fun allowedNow(ctx: Context, foreground: Boolean): Boolean {
+        val p = prefs(ctx)
+        return AppLogic.updateAllowed(System.currentTimeMillis(), readyCode(ctx), p.getLong("aborted_code", 0), p.getLong("aborted_at", 0), p.getLong("notified_code", 0), foreground)
+    }
+
+    /** 사용자가 설치 확인 창을 닫음 → 이 버전은 백그라운드에서 다시 묻지 않음 (조용히) */
+    fun markAborted(ctx: Context) {
+        val p = prefs(ctx)
+        p.edit().putLong("aborted_code", p.getLong("ready_code", 0)).putLong("aborted_at", System.currentTimeMillis()).apply()
+    }
+
+    /** 화면 밖이라 확인 창을 못 띄울 때: '눌러서 설치' 알림을 한 번만 */
+    fun notifyConfirm(ctx: Context, confirm: Intent) {
+        val app = ctx.applicationContext
+        val p = prefs(app)
+        val code = p.getLong("ready_code", 0)
+        p.edit().putLong("notified_code", code).apply()
+        try {
+            val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("update") == null) {
+                nm.createNotificationChannel(android.app.NotificationChannel("update", "앱 업데이트", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            }
+            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val pi = PendingIntent.getActivity(app, 2702, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = android.app.Notification.Builder(app, "update")
+                .setContentTitle("조아저씨쌈 앱 새 버전")
+                .setContentText("눌러서 설치하세요 (한 번만 허락하면 다음부터는 저절로 돼요)")
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(2702, n)
+        } catch (e: Exception) {}
+    }
+
+    fun clearNotify(ctx: Context) {
+        try { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(2702) } catch (e: Exception) {}
     }
 
     /** 방금(30분 안에) 설치를 시도했으면 true → 같은 확인 창이 계속 뜨지 않게 */
@@ -137,6 +178,8 @@ object Updater {
         if (readyCode(app) == 0L || !canInstall(app)) return false
         return try {
             val pi = app.packageManager.packageInstaller
+            // v3.3: 예전에 시작만 하고 끝나지 않은 설치는 정리 (쌓이면 '설치가 중간에 취소됨'이 나중에 한꺼번에 뜸)
+            try { for (old in pi.mySessions) { try { pi.abandonSession(old.sessionId) } catch (e: Exception) {} } } catch (e: Exception) {}
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             val id = pi.createSession(params)
@@ -178,18 +221,30 @@ object Updater {
 class UpdateReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
-        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION && status != PackageInstaller.STATUS_SUCCESS) {
-            val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
-            if (status != PackageInstaller.STATUS_FAILURE_ABORTED) Updater.markFailed(ctx)
-            android.widget.Toast.makeText(ctx, "업데이트를 못 했어요 (" + why.take(60) + "). 깃허브 Releases에서 APK를 직접 받아 설치해 주세요", android.widget.Toast.LENGTH_LONG).show()
+        if (status == PackageInstaller.STATUS_SUCCESS) { Updater.clearNotify(ctx); return }
+        if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+            // v3.3: 확인 창을 닫았거나 시간이 지나 취소된 것 → 오류 안내 없이 조용히, 이 버전은 백그라운드에서 다시 묻지 않음
+            Updater.markAborted(ctx)
+            return
         }
-        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33)
-                intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
-            if (confirm != null) {
+        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
+            Updater.markFailed(ctx)
+            // 진짜 실패(파일 문제 등)는 앱을 보고 있을 때만 한 번 알림
+            if (MainActivity.visible || SettingsActivity.visible) android.widget.Toast.makeText(ctx, "업데이트를 못 했어요 (" + why.take(60) + "). 설정 → 업데이트 확인에서 다시 받아 주세요", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33)
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+        else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
+        if (confirm != null) {
+            if (MainActivity.visible || SettingsActivity.visible) {
+                // 앱 화면을 보고 있을 때만 바로 확인 창
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try { ctx.startActivity(confirm) } catch (_: Exception) {}
+                try { ctx.startActivity(confirm) } catch (_: Exception) { Updater.notifyConfirm(ctx, confirm) }
+            } else {
+                // 화면 밖에서는 확인 창을 못 띄움(안드로이드 규칙) → '눌러서 설치' 알림
+                Updater.notifyConfirm(ctx, confirm)
             }
         }
     }
