@@ -34,6 +34,7 @@ class CaptureService : Service() {
     private var clip = ""
     private var ocrBody = false
     private var senderPhone = ""
+    private var titlesJson = ""
 
     private fun cleanTitle(raw: String): String = AppLogic.cleanTitle(raw)
 
@@ -189,6 +190,12 @@ class CaptureService : Service() {
             if (cy in top until titleBottom) titleLines.add(line)
             else if (cy in titleBottom until bodyBottom) bodyLines.add(Pair(box.top, line.text.trim()))
         }
+        // v3.5: 맨 위 줄들을 모두(연락처에서 찾은 번호와 함께) 화면으로 넘김 — 어느 줄이 이름인지는 주문관리 화면이 고름
+        try {
+            val tl = toTitleLines(titleLines)
+            val contacts = tl.map { l -> val c = cleanTitle(l.text); if (c.length in 2..20 && Regex("[가-힣]").containsMatchIn(c) && !AppLogic.looksLikeSentence(l.text)) lookupContact(c) else null }
+            titlesJson = AppLogic.titlesJson(tl, contacts)
+        } catch (_: Exception) {}
         var sender = pickTitle(titleLines)
         // 대화방 제목이 전화번호인 경우(저장 안 된 번호)
         if (sender.isBlank()) {
@@ -211,15 +218,15 @@ class CaptureService : Service() {
     }
 
     /** 인식된 줄 중에서 '채팅방 제목' 고르기 — 판단은 AppLogic.pickTitle (컴퓨터에서 시험함) */
-    private fun pickTitle(lines: List<Text.Line>): String {
-        val cands = lines.map { line ->
+    private fun pickTitle(lines: List<Text.Line>): String = AppLogic.pickTitle(toTitleLines(lines), clip)
+
+    private fun toTitleLines(lines: List<Text.Line>): List<AppLogic.TitleLine> =
+        lines.map { line ->
             val els = line.elements
             val avatar = els.size >= 2 && els[0].text.trim().length == 1
             val text = if (avatar) els.drop(1).joinToString(" ") { it.text } else line.text
             AppLogic.TitleLine(text, avatar, line.boundingBox?.height() ?: 0)
         }
-        return AppLogic.pickTitle(cands, clip)
-    }
 
     private fun cleanup() {
         try { display?.release() } catch (_: Exception) {}
@@ -238,7 +245,7 @@ class CaptureService : Service() {
             BubbleService.instance?.setVisible(true)
             android.widget.Toast.makeText(this, "주문 문자를 읽지 못했어요. 문자를 길게 눌러 '복사'한 뒤 다시 눌러주세요", android.widget.Toast.LENGTH_LONG).show()
         } else {
-            try { Common.openOrderApp(this, clip, sender, ocrBody, senderPhone) } catch (_: Exception) {}
+            try { Common.openOrderApp(this, clip, sender, ocrBody, senderPhone, titlesJson) } catch (_: Exception) {}
             // 등록을 넘겼으면 플로팅 버튼은 닫기 (다음 주문 때 주문관리 앱의 + 로 다시 켜짐)
             BubbleService.instance?.stopSelf()
         }

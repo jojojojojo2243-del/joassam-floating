@@ -65,14 +65,16 @@ object AppLogic {
     }
 
     /** 플로팅에서 읽은 주문 문자를 화면에 넘기는 코드 (화면이 받으면 true) */
-    fun sharedJs(text: String, sender: String, phone: String, ocr: Boolean): String =
+    fun sharedJs(text: String, sender: String, phone: String, ocr: Boolean, titles: String = ""): String =
         "(function(){try{return !!(window.__joassamShared&&window.__joassamShared({text:" + js(text) +
             ",sender:" + js(sender) + ",senderPhone:" + js(phone) + ",fromOcr:" + (if (ocr) "true" else "false") +
+            ",titles:" + js(titles) +
             "}));}catch(e){return false;}})()"
 
     /** 화면이 아직 받을 준비가 안 됐을 때 쓰는 예전 방식 주소 (?from=float&text=…) */
-    fun floatUrl(base: String, text: String, sender: String, ocr: Boolean, phone: String): String =
+    fun floatUrl(base: String, text: String, sender: String, ocr: Boolean, phone: String, titles: String = ""): String =
         base.trimEnd('/') + "/?from=float" +
+            (if (titles.isNotBlank()) "&titles=" + enc(titles) else "") +
             (if (phone.isNotBlank()) "&senderPhone=" + enc(phone) else "") +
             (if (ocr) "&src=ocr" else "") +
             "&text=" + enc(text) +
@@ -167,6 +169,20 @@ object AppLogic {
         if (abortedCode == readyCode) return foreground && now - abortedAt >= 12L * 60 * 60 * 1000
         if (!foreground && notifiedCode == readyCode) return false
         return true
+    }
+
+    /** v3.5: 화면 맨 위에서 읽은 줄들을 주문관리 화면에 그대로 넘기는 글(JSON) — 어느 줄이 대화방 이름인지는 화면(웹)이 고름.
+     *  각 줄: t=글자, a=앞에 프로필 글자, h=글씨 높이, cn/cp=휴대폰 연락처에서 찾은 이름·번호 */
+    fun titlesJson(lines: List<TitleLine>, contacts: List<Pair<String, String>?>): String {
+        val sb = StringBuilder("[")
+        lines.take(15).forEachIndexed { i, l ->
+            if (i > 0) sb.append(',')
+            val c = contacts.getOrNull(i)
+            sb.append("{\"t\":").append(js(l.text)).append(",\"a\":").append(if (l.avatar) "true" else "false")
+                .append(",\"h\":").append(l.height)
+                .append(",\"cn\":").append(js(c?.first ?: "")).append(",\"cp\":").append(js(c?.second ?: "")).append('}')
+        }
+        return sb.append(']').toString()
     }
 
     /** v3.4: 화면 위쪽에서 읽은 한 줄 (글자, 앞에 프로필 동그라미 글자가 붙었는지, 글씨 높이) */

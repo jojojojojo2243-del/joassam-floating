@@ -37,12 +37,13 @@ object Common {
     }
 
     /** v3.0: 플로팅에서 읽은 주문 문자를 이 앱(주문관리 화면)의 주문 등록 창으로 넘김 */
-    fun openOrderApp(ctx: Context, text: String, sender: String, fromOcr: Boolean = false, senderPhone: String = "") {
+    fun openOrderApp(ctx: Context, text: String, sender: String, fromOcr: Boolean = false, senderPhone: String = "", titles: String = "") {
         val i = Intent(ctx, MainActivity::class.java)
         i.putExtra(MainActivity.EXTRA_TEXT, text)
         i.putExtra(MainActivity.EXTRA_SENDER, sender)
         i.putExtra(MainActivity.EXTRA_PHONE, senderPhone)
         i.putExtra(MainActivity.EXTRA_OCR, fromOcr)
+        i.putExtra(MainActivity.EXTRA_TITLES, titles)
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         ctx.startActivity(i)
     }

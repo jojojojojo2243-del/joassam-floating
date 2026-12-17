@@ -52,6 +52,7 @@ class MainActivity : Activity() {
         const val EXTRA_SENDER = "joassam_sender"
         const val EXTRA_PHONE = "joassam_phone"
         const val EXTRA_OCR = "joassam_ocr"
+        const val EXTRA_TITLES = "joassam_titles"
         const val EXTRA_TAB = "joassam_tab"
         /** 지금 앱 화면을 보고 있는지 (자동 업데이트가 일하는 중에 앱을 닫지 않게) */
         @Volatile var visible = false
@@ -61,7 +62,7 @@ class MainActivity : Activity() {
         private const val REQ_MIC_WEB = 9104
     }
 
-    private class Share(val text: String, val sender: String, val phone: String, val ocr: Boolean)
+    private class Share(val text: String, val sender: String, val phone: String, val ocr: Boolean, val titles: String = "")
     private class PendingSave(val name: String, val mime: String, val bytes: ByteArray)
 
     private lateinit var web: WebView
@@ -183,7 +184,7 @@ class MainActivity : Activity() {
         }
         val text = i.getStringExtra(EXTRA_TEXT)
         if (!text.isNullOrBlank()) {
-            pendingShare = Share(text, i.getStringExtra(EXTRA_SENDER) ?: "", i.getStringExtra(EXTRA_PHONE) ?: "", i.getBooleanExtra(EXTRA_OCR, false))
+            pendingShare = Share(text, i.getStringExtra(EXTRA_SENDER) ?: "", i.getStringExtra(EXTRA_PHONE) ?: "", i.getBooleanExtra(EXTRA_OCR, false), i.getStringExtra(EXTRA_TITLES) ?: "")
             i.removeExtra(EXTRA_TEXT)
             deliverPending()
         }
@@ -202,8 +203,8 @@ class MainActivity : Activity() {
             if (webReady) {
                 pendingShare = null
                 ui.removeCallbacks(shareFallback)
-                web.evaluateJavascript(AppLogic.sharedJs(sh.text, sh.sender, sh.phone, sh.ocr)) { r ->
-                    if (r != "true") web.loadUrl(AppLogic.floatUrl(Common.baseUrl(this), sh.text, sh.sender, sh.ocr, sh.phone))
+                web.evaluateJavascript(AppLogic.sharedJs(sh.text, sh.sender, sh.phone, sh.ocr, sh.titles)) { r ->
+                    if (r != "true") web.loadUrl(AppLogic.floatUrl(Common.baseUrl(this), sh.text, sh.sender, sh.ocr, sh.phone, sh.titles))
                 }
             } else {
                 ui.removeCallbacks(shareFallback)
@@ -222,7 +223,7 @@ class MainActivity : Activity() {
         val sh = pendingShare ?: return
         if (webReady) { deliverPending(); return }
         pendingShare = null
-        web.loadUrl(AppLogic.floatUrl(Common.baseUrl(this), sh.text, sh.sender, sh.ocr, sh.phone))
+        web.loadUrl(AppLogic.floatUrl(Common.baseUrl(this), sh.text, sh.sender, sh.ocr, sh.phone, sh.titles))
     }
 
     // ------------------------------------------------------------------ 플로팅
@@ -531,7 +532,7 @@ class MainActivity : Activity() {
 
     private inner class Bridge {
         @JavascriptInterface fun isApp(): Boolean = true
-        @JavascriptInterface fun appVersion(): String = "3.3 (" + Updater.currentCode(this@MainActivity) + ")"
+        @JavascriptInterface fun appVersion(): String = (try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }).substringBefore(" (") + " (" + Updater.currentCode(this@MainActivity) + ")"
         /** v3.2: 사진·명함·손글씨 글자 읽기 — 구글 한글 인식(폰 안에서, 무료, 인터넷 필요 없음). 결과는 window.__joassamOcrDone(id, 글자, 오류)로 */
         @JavascriptInterface fun hasOcr(): Boolean = true
         @JavascriptInterface fun ocrImage(id: Int, base64: String?) { runOcr(id, base64 ?: "") }
