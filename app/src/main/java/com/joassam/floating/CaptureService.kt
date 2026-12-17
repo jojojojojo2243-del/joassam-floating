@@ -35,12 +35,7 @@ class CaptureService : Service() {
     private var ocrBody = false
     private var senderPhone = ""
 
-    /** 제목 줄에서 앞쪽 한글 이름만 남기기: "조숙희고객님 v2그라오행:" → "조숙희고객님" */
-    private fun cleanTitle(raw: String): String {
-        val s = raw.trim().replace(Regex("^[<‹〈←\\s]+"), "")
-        val m = Regex("[가-힣]{2,}(?:(?:\\s*[\\-_·]\\s*|\\s?)[가-힣]{1,6}){0,3}").find(s) ?: return s
-        return m.value.trim()
-    }
+    private fun cleanTitle(raw: String): String = AppLogic.cleanTitle(raw)
 
     /** 휴대폰 연락처에서 대화방 이름과 같은 사람 찾기 → (연락처 이름, 전화번호) */
     private fun lookupContact(title: String): Pair<String, String>? {
@@ -215,25 +210,15 @@ class CaptureService : Service() {
         }
     }
 
-    /** 인식된 줄 중에서 '채팅방 제목'으로 보이는 줄 고르기: 한글이 있고, 시간·배터리 같은 게 아니고, 글씨가 가장 큰 줄 */
+    /** 인식된 줄 중에서 '채팅방 제목' 고르기 — 판단은 AppLogic.pickTitle (컴퓨터에서 시험함) */
     private fun pickTitle(lines: List<Text.Line>): String {
-        var best = ""
-        var bestH = 0
-        for (line in lines) {
-            // 제목 앞의 동그란 프로필 글자(예: "김")는 빼기
+        val cands = lines.map { line ->
             val els = line.elements
-            var s = if (els.size >= 2 && els[0].text.trim().length == 1) els.drop(1).joinToString(" ") { it.text } else line.text
-            s = cleanTitle(s)
-            s = s.replace(Regex("^[<‹〈←\\s]+"), "").replace(Regex("[∨˅⌄vV>›〉\\s]+$"), "").trim()
-            if (s.length < 2 || s.length > 20) continue
-            if (!Regex("[가-힣]").containsMatchIn(s)) continue
-            if (Regex("^\\d{1,2}:\\d{2}").containsMatchIn(s)) continue
-            if (Regex("(오전|오후)\\s*\\d").containsMatchIn(s)) continue
-            if (Regex("^(검색|메시지|채팅|대화|전화|통화|입력|보내기)$").matches(s)) continue
-            val hgt = line.boundingBox?.height() ?: 0
-            if (hgt > bestH) { bestH = hgt; best = s }
+            val avatar = els.size >= 2 && els[0].text.trim().length == 1
+            val text = if (avatar) els.drop(1).joinToString(" ") { it.text } else line.text
+            AppLogic.TitleLine(text, avatar, line.boundingBox?.height() ?: 0)
         }
-        return best
+        return AppLogic.pickTitle(cands, clip)
     }
 
     private fun cleanup() {

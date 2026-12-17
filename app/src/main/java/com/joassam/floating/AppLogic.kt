@@ -168,4 +168,50 @@ object AppLogic {
         if (!foreground && notifiedCode == readyCode) return false
         return true
     }
+
+    /** v3.4: 화면 위쪽에서 읽은 한 줄 (글자, 앞에 프로필 동그라미 글자가 붙었는지, 글씨 높이) */
+    data class TitleLine(val text: String, val avatar: Boolean, val height: Int)
+
+    /** 제목 줄에서 앞쪽 한글 이름만 남기기: "조숙희고객님 v2그라오행:" → "조숙희고객님" */
+    fun cleanTitle(raw: String): String {
+        val s = raw.trim().replace(Regex("^[<‹〈←\\s]+"), "")
+        val m = Regex("[가-힣]{2,}(?:(?:\\s*[\\-_·]\\s*|\\s?)[가-힣]{1,6}){0,3}").find(s) ?: return s
+        return m.value.trim()
+    }
+
+    /** v3.4: 말풍선 문장인지 ("오늘 다시 발송 하겠습니다", "잘해서 보내 주셍" 등) — 대화방 이름이 아님 */
+    fun looksLikeSentence(t: String): Boolean {
+        val raw = t.trim()
+        val s = raw.replace(Regex("\\s+"), "")
+        if (s.isEmpty()) return false
+        if (raw.split(Regex("\\s+")).filter { it.isNotEmpty() }.size >= 4) return true
+        if (Regex("(습니다|니다|세요|해요|어요|아요|에요|예요|네요|군요|래요|게요|까요|나요|지요|줘요|주셍|주세용|드려요|할게|할께|하께|합니당|해용)$").containsMatchIn(s)) return true
+        if (s.length >= 4 && Regex("[요죠][.!?~]*$").containsMatchIn(s)) return true
+        if (Regex("[.!?~]$").containsMatchIn(s)) return true
+        return false
+    }
+
+    /** v3.4: 화면 맨 위 줄들 중에서 대화방 이름 고르기.
+     *  예전: 글씨가 가장 큰 줄 → 반투명 제목줄 뒤로 비친 말풍선을 잘못 고름.
+     *  지금: 문장처럼 생긴 줄, 복사한 문자 안에 그대로 있는 줄은 빼고, 프로필 글자 옆 줄을 먼저, 그다음 글씨 큰 줄. */
+    fun pickTitle(lines: List<TitleLine>, clip: String): String {
+        val clipN = clip.replace(Regex("\\s+"), "")
+        var best = ""
+        var bestScore = -1
+        for (line in lines) {
+            var s = cleanTitle(line.text)
+            s = s.replace(Regex("^[<‹〈←\\s]+"), "").replace(Regex("[∨˅⌄vV>›〉\\s]+$"), "").trim()
+            if (s.length < 2 || s.length > 20) continue
+            if (!Regex("[가-힣]").containsMatchIn(s)) continue
+            if (Regex("^\\d{1,2}:\\d{2}").containsMatchIn(s)) continue
+            if (Regex("(오전|오후)\\s*\\d").containsMatchIn(s)) continue
+            if (Regex("^(검색|메시지|채팅|대화|전화|통화|입력|보내기)$").matches(s)) continue
+            if (looksLikeSentence(line.text) || looksLikeSentence(s)) continue
+            val sn = s.replace(Regex("\\s+"), "")
+            if (sn.length >= 3 && clipN.contains(sn)) continue
+            val score = line.height + (if (line.avatar) 100000 else 0)
+            if (score > bestScore) { bestScore = score; best = s }
+        }
+        return best
+    }
 }
