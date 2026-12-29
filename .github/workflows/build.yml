@@ -61,3 +61,45 @@ jobs:
           prerelease: true
           make_latest: "false"
           files: joassam-floating.apk
+
+  # 작업용 브랜치에서만: 가상 폰에 지금 앱을 깔고 새 판을 덮어 설치해 보는 시험 (비밀값은 쓰지 않음)
+  phone-test:
+    if: startsWith(github.ref, 'refs/heads/claude/')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 28, 30, 33, 34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: joassam-floating-apk
+      - name: 시험할 파일 준비
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv joassam-floating.apk new.apk
+          gh release download build-34 -p '*.apk' -O old.apk
+          gh release download test-36 -p '*.apk' -O mid.apk
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          for f in old mid new; do "$BT/aapt2" dump badging $f.apk | grep -oP "versionCode='\K\d+" > $f.code; echo "$f $(cat $f.code)"; done
+          keytool -genkeypair -keystore bad.ks -storepass throwaway -keypass throwaway -alias a -keyalg RSA -dname CN=test -validity 30 2>/dev/null
+          "$BT/apksigner" sign --ks bad.ks --ks-pass pass:throwaway --out bad.apk new.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: ${{ matrix.api >= 33 && 'google_apis' || 'default' }}
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: bash .github/phone-test.sh ${{ matrix.api }}
+      - name: 화면 캡처 남기기
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "test-${{ github.run_number }}" out/*.png --clobber
