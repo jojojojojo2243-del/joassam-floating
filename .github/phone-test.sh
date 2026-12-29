@@ -3,14 +3,18 @@
 # 쓰기: phone-test.sh <안드로이드 API 번호>   (필요한 파일: old.apk=지금 쓰는 판, mid.apk=새 서명 시험판, new.apk=방금 만든 판, bad.apk=엉뚱한 서명)
 set -uo pipefail
 API="$1"; P=com.joassam.floating; OUT=out; mkdir -p $OUT; FAIL=0
+ADB="$(type -P adb)"; adb(){ timeout 90 "$ADB" "$@" </dev/null || { local c=$?; [ $c = 124 ] && echo "90초 넘게 답 없음: adb $*" >&2; return $c; }; }
 ok(){ echo "RESULT API$API OK   $*"; }
 no(){ echo "RESULT API$API FAIL $*"; FAIL=1; }
 has(){ local o; o="$(cat)"; [[ "$o" == *"$1"* ]]; } # 끝까지 다 읽고 찾기 (grep -q는 먼저 끝나서 거짓 실패가 남)
 sh_(){ adb shell "$@" | tr -d '\r'; }
 code(){ sh_ dumpsys package $P | grep -m1 -oP 'versionCode=\K\d+'; }
 shot(){ adb exec-out screencap -p > "$OUT/api$API-$1.png"; }
-offline(){ adb shell svc wifi disable; adb shell svc data disable; sleep 4
-  if adb shell ping -c1 -W3 8.8.8.8 >/dev/null 2>&1; then echo "인터넷이 안 끊겨서 멈춥니다"; exit 1; fi; }
+offline(){ adb shell svc wifi disable; adb shell svc data disable; sleep 5
+  adb root >/dev/null; sleep 3; adb wait-for-device
+  local n; n="$(sh_ dumpsys connectivity | grep -m1 'Active default network')"; echo "인터넷 상태: $n"
+  if [[ "$n" != *none* ]]; then adb shell "iptables -I OUTPUT -o lo -j ACCEPT; iptables -A OUTPUT ! -o lo -p tcp --dport 443 -j REJECT; iptables -A OUTPUT ! -o lo -p tcp --dport 80 -j REJECT; ip6tables -A OUTPUT ! -o lo -p tcp -j REJECT"; echo "방화벽으로 막음: $(sh_ iptables -S OUTPUT | grep -c REJECT)"; fi; }
+crashed(){ sh_ logcat -b crash -d -t 200 | grep -A18 "Process: $P\|>>> $P" | head -40; }
 setup_old(){
   adb uninstall $P >/dev/null 2>&1
   adb install "$1" >/dev/null || { no "기존 앱 설치"; return; }
@@ -28,8 +32,9 @@ kept(){ # 설정·허용이 그대로인지
   sh_ dumpsys package $P | has 'READ_CONTACTS: granted=true' && ok "$1: 연락처 허용 그대로" || no "$1: 연락처 허용 풀림"
   sh_ appops get $P SYSTEM_ALERT_WINDOW | has allow && ok "$1: 플로팅 버튼 허용 그대로" || no "$1: 플로팅 버튼 허용 풀림"
 }
-opens(){ adb logcat -c; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 6
-  if [ -n "$(sh_ pidof $P)" ] && ! adb logcat -d | grep -A3 'FATAL EXCEPTION' | has $P; then ok "$1: 앱 열림"; else no "$1: 앱이 안 열림"; adb logcat -d | grep -A12 'FATAL EXCEPTION' | head -30; fi
+opens(){ adb logcat -b crash -c 2>/dev/null; adb shell am start -n $P/.MainActivity >/dev/null; sleep 7
+  local c w; c="$(crashed)"; w="$(sh_ dumpsys window | grep -m1 mCurrentFocus)"
+  if [ -n "$(sh_ pidof $P)" ] && [ -z "$c" ] && [[ "$w" == *MainActivity* ]]; then ok "$1: 앱 열림"; else no "$1: 앱이 안 열림 ($w)"; echo "$c"; fi
   shot "$1"; adb shell input keyevent HOME; sleep 1; }
 tap_install(){ # 설치 확인 창의 '설치/업데이트' 누르기
   for _ in $(seq 12); do
@@ -48,7 +53,7 @@ self_update(){ # 앱 안의 자동 업데이트로 올리기: $1=받아 둔 파�
   else
     adb shell am start -n $P/.MainActivity >/dev/null; tap_install "$3" || no "$3: 설치 확인 창이 안 뜸"
   fi
-  if wait_code "$2"; then ok "$3: 앱이 스스로 $2 로 업데이트됨"; else no "$3: 업데이트 안 됨 (지금 $(code))"; adb logcat -d | grep -iE 'PackageInstaller|INSTALL_FAILED' | tail -15; adb shell dumpsys notification --noredact | grep -A2 'android.title' | head; shot "$3-fail"; fi
+  if wait_code "$2"; then ok "$3: 앱이 스스로 $2 로 업데이트됨"; else no "$3: 업데이트 안 됨 (지금 $(code))"; adb logcat -d | grep -iE 'PackageInstaller|INSTALL_FAILED' | tail -15; crashed; adb shell dumpsys notification --noredact | grep -A2 'android.title' | head; shot "$3-fail"; fi
 }
 offline
 NEW=$(cat new.code); MID=$(cat mid.code); OLD=$(cat old.code)

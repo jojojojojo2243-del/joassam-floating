@@ -67,11 +67,11 @@ jobs:
     if: startsWith(github.ref, 'refs/heads/claude/')
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 28, 30, 33, 34, 35]
+        api: [26, 27, 28, 30, 33, 34, 35]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
