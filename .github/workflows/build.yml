@@ -2,7 +2,8 @@ name: APK 자동 빌드
 
 on:
   push:
-    branches: [ main ]
+    # claude/ 브랜치는 시험용으로 만들기만 함 (폰에 업데이트가 나가는 Releases에는 올리지 않음)
+    branches: [ main, 'claude/**' ]
   workflow_dispatch:
 
 permissions:
@@ -43,6 +44,7 @@ jobs:
           path: joassam-floating.apk
 
       - name: Releases에 올리기
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
