@@ -29,6 +29,14 @@ jobs:
       - name: 이름 정리
         run: cp app/build/outputs/apk/debug/app-debug.apk joassam-floating.apk
 
+      # 새 서명으로 바꾸기 — 저장소 비밀값(Settings > Secrets)에 새 서명 파일이 있을 때만 동작. 없으면 지금까지와 똑같이 만듦
+      # 옛 서명이 새 서명을 보증하는 방식(안드로이드 9 이상)이라, 깔려 있는 앱을 지우지 않고 그대로 업데이트됨
+      - name: 새 서명으로 바꾸기
+        env:
+          SIGN_KS_B64: ${{ secrets.SIGN_KS_B64 }}
+          SIGN_KS_PW: ${{ secrets.SIGN_KS_PW }}
+        run: bash .github/resign.sh joassam-floating.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: joassam-floating-apk
