@@ -94,7 +94,7 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
-          target: ${{ matrix.api >= 33 && 'google_apis' || 'default' }}
+          target: ${{ (matrix.api >= 33 || matrix.api == 26) && 'google_apis' || 'default' }}
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           disable-animations: true
           script: bash .github/phone-test.sh ${{ matrix.api }}
