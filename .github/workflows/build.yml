@@ -50,3 +50,14 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: 조아저씨쌈 플로팅 (빌드 ${{ github.run_number }})
           files: joassam-floating.apk
+
+      # 시험판: 폰 1대에 손으로 깔아 보는 용도. prerelease는 앱이 보는 '최신 버전'에 안 잡혀서 다른 폰에 업데이트가 안 나감
+      - name: 시험판 올리기
+        if: startsWith(github.ref, 'refs/heads/claude/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-${{ github.run_number }}
+          name: 시험판 ${{ github.run_number }} (직원 폰에는 안 나감)
+          prerelease: true
+          make_latest: "false"
+          files: joassam-floating.apk
